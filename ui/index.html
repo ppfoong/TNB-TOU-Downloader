@@ -76,10 +76,13 @@
     <button id="fillGapsBtn" class="btn small hidden">Fill gaps</button>
     <div class="spacer"></div>
     <div class="segmented" id="rangeSeg">
+      <button data-range="last_billing">Last billing month</button>
+      <button data-range="billing">This billing month</button>
       <button data-range="30" class="active">30 days</button>
       <button data-range="60">60 days</button>
       <button data-range="90">90 days</button>
       <button data-range="180">180 days</button>
+      <button data-range="ytd">YTD</button>
       <button data-range="365">1 year</button>
       <button data-range="all">All</button>
     </div>
@@ -119,7 +122,12 @@
           <div class="chart-box"><canvas id="latestChart"></canvas></div>
         </div>
         <div class="card span3">
-          <div class="card-head"><h3>Monthly totals</h3><span class="muted small">last 24 months</span></div>
+          <div class="card-head"><h3>Monthly totals</h3><span class="muted small">last 24 months</span>
+            <div class="segmented" id="monthlySeg">
+              <button type="button" data-basis="calendar">Calendar month</button>
+              <button type="button" data-basis="billing">Billing cycle</button>
+            </div>
+          </div>
           <div class="chart-box"><canvas id="monthlyChart"></canvas></div>
         </div>
       </div>
@@ -148,6 +156,11 @@
       <small class="hint">Pick an earlier date and press Sync to add older history. Long ranges are
         downloaded in batches of 6 months with a 3-minute pause between them, so TNB does not block
         the account.</small>
+    </label>
+    <label><span>Billing cycle start day for <b id="billingAccount"></b></span>
+      <select id="billingDayInput"></select>
+      <span class="hint">Each account has its own. Used by "This billing month" and "Last billing month". In shorter months, a day that does not exist
+        means the last day of the month.</span>
     </label>
     <div class="signed-in">Signed in as <b id="signedInAs"></b></div>
     <div id="settingsError" class="error hidden"></div>

@@ -130,7 +130,10 @@ async function loadDashboard() {
   const k = data.kpi;
   $("statusLatest").textContent = `Data up to ${k.latest}  ·  ${k.rows.toLocaleString()} readings since ${k.first.slice(0, 10)}`;
   $("kTotal").textContent = `${fmt(k.total_kwh)} kWh`;
-  $("kDays").textContent = `${k.days} day${k.days === 1 ? "" : "s"}`;
+  const dayCount = `${k.days} day${k.days === 1 ? "" : "s"}`;
+  if (!k.since) $("kDays").textContent = dayCount;
+  else if (k.until) $("kDays").textContent = `${k.days ? dayCount : "No readings"}, ${k.since} to ${k.until}`;
+  else $("kDays").textContent = k.days ? `${dayCount} since ${k.since}` : `No readings yet since ${k.since}`;
   $("kAvg").textContent = k.avg_daily_kwh == null ? "–" : `${fmt(k.avg_daily_kwh, 1)} kWh`;
   $("kMin").textContent = k.min_day ? `Lowest: ${fmt(k.min_day_kwh, 1)} kWh on ${k.min_day}` : "";
   $("kMax").textContent = k.max_day ? `Highest: ${fmt(k.max_day_kwh, 1)} kWh on ${k.max_day}` : "";
@@ -175,6 +178,26 @@ function totalOptions() {
   return options;
 }
 
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/* Daily bars: the tooltip heading gets the day of the week, e.g. "12-11 (Fri)". */
+function dailyOptions(dates) {
+  const options = totalOptions();
+  options.plugins.tooltip.callbacks.title = (items) => {
+    if (!items.length) return "";
+    const iso = dates[items[0].dataIndex];  // YYYY-MM-DD, read as UTC, so ask for the UTC weekday
+    return `${items[0].label} (${WEEKDAYS[new Date(iso).getUTCDay()]})`;
+  };
+  return options;
+}
+
+/* Monthly bars by billing cycle: the tooltip heading shows the cycle's first and last day. */
+function monthlyOptions(periods) {
+  const options = totalOptions();
+  if (periods) options.plugins.tooltip.callbacks.title = (items) => (items.length ? periods[items[0].dataIndex] : "");
+  return options;
+}
+
 function upsert(id, config) {
   if (typeof Chart === "undefined") return;
   if (charts[id]) charts[id].destroy();
@@ -188,16 +211,24 @@ function drawCharts(d) {
 
   upsert("dailyChart", { type: "bar", data: { labels: d.daily.labels.map((s) => s.slice(5)), 
     datasets: [bar("Peak", d.daily.peak, COLORS.peak), bar("Off-peak", d.daily.offpeak, COLORS.off)] },
-    options: totalOptions() });
+    options: dailyOptions(d.daily.labels) });
 
-  upsert("monthlyChart", { type: "bar", data: { labels: d.monthly.labels,
-    datasets: [bar("Peak", d.monthly.peak, COLORS.peak), bar("Off-peak", d.monthly.offpeak, COLORS.off)] },
-    options: totalOptions() });
+  const basis = state.monthly_basis;
+  for (const b of $("monthlySeg").children) b.classList.toggle("active", b.dataset.basis === basis);
+  const month = basis === "billing" ? d.monthly_billing : d.monthly;
+  upsert("monthlyChart", { type: "bar", data: { labels: month.labels,
+    datasets: [bar("Peak", month.peak, COLORS.peak), bar("Off-peak", month.offpeak, COLORS.off)] },
+    options: monthlyOptions(month.periods) });
 
   upsert("splitChart", { type: "doughnut", data: { labels: ["Peak", "Off-peak"],
     datasets: [{ data: [d.kpi.peak_kwh, d.kpi.offpeak_kwh], backgroundColor: [COLORS.peak, COLORS.off], borderWidth: 0 }] },
     options: { responsive: true, maintainAspectRatio: false, cutout: "68%",
-      plugins: { legend: { position: "bottom", labels: { color: COLORS.text, usePointStyle: true } } } } });
+      plugins: { legend: { position: "bottom", labels: { color: COLORS.text, usePointStyle: true } },
+        tooltip: { callbacks: { label: (c) => {
+          // Same percentage as the Peak share card; off-peak is the rest, so the two add up to 100.
+          const pct = !d.kpi.total_kwh ? 0 : c.dataIndex === 0 ? d.kpi.peak_pct : 100 - d.kpi.peak_pct;
+          return `${c.label}: ${c.parsed.toFixed(2)} kWh (${pct.toFixed(1)}%)`;
+        } } } } } });
 
   const line = (label, data, color) => ({ label, data, borderColor: color, backgroundColor: color + "22", fill: true, tension: 0.35, pointRadius: 0, borderWidth: 2 });
   upsert("profileChart", { type: "line", data: { labels: d.profile.labels,
@@ -278,12 +309,16 @@ function openSettings() {
   $("folderInput").value = state.excel_folder;
   $("browserInput").value = state.browser;
   $("startInput").value = state.bootstrap_start;
+  $("billingDayInput").value = state.billing_start_day;
+  const account = state.accounts.find((a) => a.ca_no === state.selected_account);
+  $("billingAccount").textContent = account ? `${account.name} — ${account.ca_no}` : state.selected_account;
   $("settingsError").classList.add("hidden");
   $("settingsDlg").showModal();
 }
 
 async function saveSettings() {
-  const res = await call("save_prefs", { browser: $("browserInput").value, bootstrap_start: $("startInput").value });
+  const res = await call("save_prefs", { browser: $("browserInput").value, bootstrap_start: $("startInput").value,
+    billing_start_day: Number($("billingDayInput").value), ca_no: state.selected_account });
   if (!res.ok) {
     $("settingsError").textContent = res.error;
     $("settingsError").classList.remove("hidden");
@@ -292,6 +327,7 @@ async function saveSettings() {
   render(res);
   $("settingsDlg").close();
   toast("Settings saved.", "good");
+  loadDashboard();
 }
 
 async function openPath(which) {
@@ -300,6 +336,7 @@ async function openPath(which) {
 }
 
 function wire() {
+  $("billingDayInput").replaceChildren(...Array.from({ length: 31 }, (_, i) => new Option(i + 1, i + 1)));
   $("loginForm").addEventListener("submit", doLogin);
   $("setupForm").addEventListener("submit", doFinishSetup);
   $("setupQuick").addEventListener("click", (e) => {
@@ -332,6 +369,14 @@ function wire() {
     if (!btn) return;
     range = btn.dataset.range;
     for (const b of $("rangeSeg").children) b.classList.toggle("active", b === btn);
+    loadDashboard();
+  });
+  $("monthlySeg").addEventListener("click", async (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const res = await call("set_monthly_basis", btn.dataset.basis);
+    if (!res.ok) { toast(res.error, "err"); return; }
+    render(res);
     loadDashboard();
   });
   $("settingsBtn").addEventListener("click", openSettings);

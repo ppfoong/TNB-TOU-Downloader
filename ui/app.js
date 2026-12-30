@@ -113,9 +113,36 @@ function render(newState) {
   $("signedInAs").textContent = state.email;
 }
 
+/* Day chosen in the "Full day" card; it applies to one account. Empty date = latest full day. */
+let pickedDay = { account: "", date: "" };
+
+/* Previous / next are greyed out at the first saved reading and at today. */
+function setDayButtons(day) {
+  const input = $("dayInput");
+  $("prevDayBtn").disabled = day <= input.min;
+  $("nextDayBtn").disabled = day >= input.max;
+}
+
+function stepDay(offset) {
+  const input = $("dayInput");
+  const current = new Date(pickedDay.date || input.dataset.shown);  // YYYY-MM-DD is read as UTC
+  current.setUTCDate(current.getUTCDate() + offset);
+  const day = current.toISOString().slice(0, 10);
+  if (day < input.min || day > localIso(new Date())) return;
+  pickedDay = { account: state.selected_account, date: day };
+  input.value = day;
+  setDayButtons(day);
+  loadDashboard();
+}
+
+let latestLoad = 0;  // quick clicks start several loads; only the newest may draw
+
 async function loadDashboard() {
   if (!state || !state.selected_account || !state.setup_done) return;
-  const data = await call("usage", state.selected_account, range);
+  if (pickedDay.account !== state.selected_account) pickedDay = { account: state.selected_account, date: "" };
+  const load = ++latestLoad;
+  const data = await call("usage", state.selected_account, range, pickedDay.date);
+  if (load !== latestLoad) return;
   if (!data.ok) { toast(data.error, "err"); return; }
   const empty = data.empty;
   $("emptyState").classList.toggle("hidden", !empty);
@@ -235,11 +262,23 @@ function drawCharts(d) {
     datasets: [line("Weekday", d.profile.weekday, COLORS.accent), line("Weekend", d.profile.weekend, "#b48cff")] },
     options: baseOptions(false) });
 
-  $("latestTitle").textContent = `Latest full day · ${d.latest_day.date}`;
-  upsert("latestChart", { type: "bar", data: { labels: d.latest_day.labels,
-    datasets: [{ label: "kWh", data: d.latest_day.kwh, borderRadius: 2,
-      backgroundColor: d.latest_day.peak.map((p) => (p ? COLORS.peak : COLORS.off)) }] },
-    options: { ...baseOptions(false), plugins: { legend: { display: false } } } });
+  const input = $("dayInput");
+  input.min = d.kpi.first.slice(0, 10);
+  input.max = localIso(new Date());
+  input.dataset.shown = d.day.date;
+  // Leave the box alone while a date is half typed (e.g. year 0202), or the next key lands in the wrong part.
+  const typing = document.activeElement === input && input.value && input.value < input.min;
+  if (!typing && input.value !== d.day.date) input.value = d.day.date;
+  setDayButtons(d.day.date);
+  const readings = d.day.labels.length;
+  const note = !readings ? "No readings" : readings < 48 ? `${readings} of 48 readings` : "";
+  const weekday = WEEKDAYS[new Date(d.day.date).getUTCDay()];  // YYYY-MM-DD is read as UTC
+  $("dayNote").textContent = note ? `${weekday} · ${note}` : weekday;
+  upsert("dayChart", { type: "bar", data: { labels: d.day.labels,
+    datasets: [{ label: "kWh", data: d.day.kwh, borderRadius: 2,
+      backgroundColor: d.day.peak.map((p) => (p ? COLORS.peak : COLORS.off)) }] },
+    options: { ...baseOptions(false), plugins: { legend: { display: false },
+      tooltip: { callbacks: { label: (c) => (c.parsed.y == null ? "–" : `${c.parsed.y.toFixed(3)} kWh`) } } } } });
 }
 
 /* ── Actions ───────────────────────────────────────────────────────── */
@@ -379,6 +418,16 @@ function wire() {
     render(res);
     loadDashboard();
   });
+  $("dayInput").addEventListener("change", (e) => {
+    let day = e.target.value;
+    if (!day || day < e.target.min) return;  // cleared or still being typed; leaving the box restores it
+    if (day > e.target.max) { toast("That date is in the future.", "err"); day = ""; e.target.value = ""; }
+    pickedDay = { account: state.selected_account, date: day };
+    loadDashboard();
+  });
+  $("dayInput").addEventListener("blur", (e) => { e.target.value = e.target.dataset.shown || ""; });
+  $("prevDayBtn").addEventListener("click", () => stepDay(-1));
+  $("nextDayBtn").addEventListener("click", () => stepDay(1));
   $("settingsBtn").addEventListener("click", openSettings);
   $("saveSettingsBtn").addEventListener("click", saveSettings);
   $("pickFolderBtn").addEventListener("click", async () => {

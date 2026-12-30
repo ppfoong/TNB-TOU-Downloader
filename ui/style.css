@@ -100,6 +100,10 @@ label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-
 .card.span3 { grid-column: span 3; }
 .card-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
 .card-head h3 { margin: 0; font-size: 14px; }
+.day-nav { display: flex; gap: 4px; margin-left: auto; align-self: center; }
+.day-nav input { width: auto; padding: 3px 8px; font-size: 13px; color-scheme: dark; }
+.day-nav .btn { font-size: 18px; }
+.day-nav button:disabled { opacity: .35; cursor: default; }
 .chart-box { position: relative; height: 240px; }
 .chart-box.tall { height: 280px; }
 

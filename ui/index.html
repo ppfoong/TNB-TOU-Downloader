@@ -118,8 +118,14 @@
           <div class="chart-box"><canvas id="profileChart"></canvas></div>
         </div>
         <div class="card">
-          <div class="card-head"><h3 id="latestTitle">Latest full day</h3></div>
-          <div class="chart-box"><canvas id="latestChart"></canvas></div>
+          <div class="card-head"><h3>Full day</h3><span class="muted small" id="dayNote"></span>
+            <div class="day-nav">
+              <button type="button" class="btn ghost icon" id="prevDayBtn" title="Previous day" aria-label="Previous day">‹</button>
+              <input type="date" id="dayInput" aria-label="Day to show">
+              <button type="button" class="btn ghost icon" id="nextDayBtn" title="Next day" aria-label="Next day">›</button>
+            </div>
+          </div>
+          <div class="chart-box"><canvas id="dayChart"></canvas></div>
         </div>
         <div class="card span3">
           <div class="card-head"><h3>Monthly totals</h3><span class="muted small">last 24 months</span>

@@ -149,3 +149,16 @@ def test_password_is_kept_on_this_pc_only(monkeypatch):
     monkeypatch.setattr(credentials.keyring, "get_keyring", lambda: vault)
     credentials.set_password("me@example.com", "pw")
     assert vault.saved == (credentials.SERVICE, "me@example.com", "pw", credentials.LOCAL_MACHINE)
+
+def test_each_account_has_its_own_billing_start_day():
+    settings = {"billing_start_day": 5, "accounts": {"1": {"billing_start_day": 17}, "2": {}}}
+    assert config.billing_start_day(settings, "1") == 17
+    assert config.billing_start_day(settings, "2") == 5  # not set yet: the default
+
+
+def test_merge_accounts_keeps_billing_day_changed_during_a_sync():
+    current = {"1": {"name": "Home", "billing_start_day": 17}}
+    synced = {"1": {"name": "Home", "sdpudcid": "9", "billing_start_day": 5}, "2": {"name": "Shop"}}
+    merged = config.merge_accounts(current, synced)
+    assert merged["1"] == {"name": "Home", "sdpudcid": "9", "billing_start_day": 17}
+    assert merged["2"] == {"name": "Shop"}

@@ -1,8 +1,10 @@
+import json
 import re
 from datetime import date, datetime
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 import usage_stats
 from conftest import make_days
@@ -68,3 +70,62 @@ def test_app_window_loads_only_local_scripts():
     ui = Path(__file__).parent.parent / "ui"
     sources = re.findall(r'<script src="([^"]+)"', (ui / "index.html").read_text(encoding="utf-8"))
     assert sources and all((ui / src).is_file() for src in sources)
+
+@pytest.mark.parametrize("today, day, expected", [
+    (date(2026, 12, 30), 5, date(2026, 12, 5)),
+    (date(2027, 1, 3), 5, date(2026, 12, 5)),
+    (date(2026, 12, 5), 5, date(2026, 12, 5)),
+    (date(2027, 2, 28), 31, date(2027, 2, 28)),
+    (date(2027, 3, 30), 31, date(2027, 2, 28)),
+    (date(2028, 3, 1), 30, date(2028, 2, 29)),
+])
+def test_billing_cycle_start(today, day, expected):
+    assert usage_stats.billing_cycle_start(today, day) == expected
+
+
+def test_summarise_billing_month_and_ytd():
+    df = frame(make_days(date(2025, 12, 1), date(2027, 1, 4), kwh=0.5))
+    k = usage_stats.summarise(df, "billing", today=date(2027, 1, 3), billing_start_day=5)["kpi"]
+    assert k["since"] == "2026-12-05" and k["days"] == 30
+    k = usage_stats.summarise(df, "ytd", today=date(2027, 1, 3))["kpi"]
+    assert k["since"] == "2027-01-01" and k["days"] == 3 and k["total_kwh"] == 72.0
+
+
+def test_summarise_billing_month_without_readings_yet():
+    df = frame(make_days(date(2026, 12, 1), date(2026, 12, 5)))
+    s = usage_stats.summarise(df, "billing", today=date(2026, 12, 5), billing_start_day=5)
+    json.dumps(s, allow_nan=False)  # the window must be able to receive it
+    assert not s["empty"] and s["kpi"]["days"] == 0 and s["kpi"]["total_kwh"] == 0
+    assert s["kpi"]["min_day"] is None and s["daily"]["labels"] == []
+    assert s["latest_day"]["date"] == "2026-12-04"
+
+@pytest.mark.parametrize("today, day, since, until, days", [
+    (date(2026, 12, 30), 5, "2026-11-05", "2026-12-04", 30),
+    (date(2027, 1, 3), 5, "2026-11-05", "2026-12-04", 30),
+    (date(2026, 12, 5), 5, "2026-11-05", "2026-12-04", 30),
+    (date(2027, 1, 10), 1, "2026-12-01", "2026-12-31", 31),
+    (date(2027, 3, 30), 31, "2027-01-31", "2027-02-27", 28),
+])
+
+
+def test_summarise_last_billing_month(today, day, since, until, days):
+    df = frame(make_days(date(2026, 10, 1), date(2027, 4, 1), kwh=0.5))
+    k = usage_stats.summarise(df, "last_billing", today=today, billing_start_day=day)["kpi"]
+    assert (k["since"], k["until"], k["days"]) == (since, until, days)
+    assert k["total_kwh"] == days * 24.0
+
+
+def test_monthly_totals_by_billing_cycle():
+    df = frame(make_days(date(2026, 11, 1), date(2027, 1, 10), kwh=0.5))
+    m = usage_stats.summarise(df, "30", billing_start_day=5)["monthly_billing"]
+    assert m["labels"] == ["2026-10", "2026-11", "2026-12", "2027-01"]
+    assert m["periods"][2] == "2026-12-05 to 2027-01-04"
+    totals = [p + o for p, o in zip(m["peak"], m["offpeak"])]
+    assert totals == [4 * 24.0, 30 * 24.0, 31 * 24.0, 5 * 24.0]
+
+
+def test_billing_cycles_with_start_day_31():
+    df = frame(make_days(date(2027, 1, 31), date(2027, 4, 1)))
+    m = usage_stats.summarise(df, "all", billing_start_day=31)["monthly_billing"]
+    assert m["periods"] == ["2027-01-31 to 2027-02-27", "2027-02-28 to 2027-03-30", "2027-03-31 to 2027-04-29"]
+

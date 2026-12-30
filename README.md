@@ -3,7 +3,7 @@
 Windows desktop app that downloads your 30-minute TOU smart-meter readings from the myTNB
 **Smart Living** portal into Excel (one file per account) and shows them on a built-in dashboard.
 
-Version 2.0.1_ppfoong_mod3 See [CHANGELOG.md](CHANGELOG.md) for what changed.
+Version 2.0.1_ppfoong_mod4 See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 > Personal tool, not affiliated with or endorsed by TNB. It uses your own myTNB login and reads
 > the same data you see on the myTNB website.
@@ -15,7 +15,7 @@ Version 2.0.1_ppfoong_mod3 See [CHANGELOG.md](CHANGELOG.md) for what changed.
 - Account picker for all accounts on the login (e.g. Home, Farm, Shop). The first account found is selected until you pick another.
 - Incremental sync from the last saved reading. No duplicates, and every day is checked for 48 readings.
 - Dashboard: daily peak/off-peak bars, peak share, average load profile (weekday vs weekend),
-  latest full day, monthly totals (by calendar month or
+  a single day of your choice, monthly totals (by calendar month or
   billing cycle). View the current or last billing month, year to date, or a fixed number
 
 ## Set up

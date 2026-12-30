@@ -88,7 +88,7 @@ def _split(frame: pd.DataFrame, key) -> pd.DataFrame:
 
 
 def summarise(df: pd.DataFrame, range_key: str = "30", *, today: date | None = None,
-              billing_start_day: int = 1) -> dict:
+              billing_start_day: int = 1, day: str = "") -> dict:
     """Everything the dashboard needs for one account, JSON-ready."""
     if df.empty:
         return {"empty": True}
@@ -122,7 +122,11 @@ def summarise(df: pd.DataFrame, range_key: str = "30", *, today: date | None = N
     day_counts = data.groupby(data[COL_TIMESTAMP].dt.date).size()
     complete_days = day_counts[day_counts >= 48].index
     latest_day = max(complete_days) if len(complete_days) else last_ts.date()
-    last = data[data[COL_TIMESTAMP].dt.date == latest_day]
+    # The single-day chart shows the day the user picked; none, or a future one, means the latest full day.
+    shown_day = date.fromisoformat(day) if day else latest_day
+    if shown_day > today:
+        shown_day = latest_day
+    one_day = data[data[COL_TIMESTAMP].dt.date == shown_day]
 
     total = float(window[COL_KWH].sum())
     peak_total = float(window.loc[window["peak"], COL_KWH].sum())
@@ -158,9 +162,9 @@ def summarise(df: pd.DataFrame, range_key: str = "30", *, today: date | None = N
         "profile": {"labels": [f"{h // 2:02d}:{(h % 2) * 30:02d}" for h in range(48)],
                     "weekday": _r(profile.get(False, pd.Series(dtype=float)).reindex(range(48))),
                     "weekend": _r(profile.get(True, pd.Series(dtype=float)).reindex(range(48)))},
-        "latest_day": {"date": str(latest_day),
-                       "labels": [t.strftime("%H:%M") for t in last[COL_TIMESTAMP]],
-                       "kwh": _r(last[COL_KWH]), "peak": [bool(p) for p in last["peak"]]},
+        "day": {"date": str(shown_day),
+                "labels": [t.strftime("%H:%M") for t in one_day[COL_TIMESTAMP]],
+                "kwh": _r(one_day[COL_KWH]), "peak": [bool(p) for p in one_day["peak"]]},
     }
 
 

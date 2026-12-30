@@ -279,12 +279,13 @@ class Api:
             self._frame_cache = (stamp, excel_store.read_frame(path))
         return self._frame_cache[1]
 
-    def usage(self, ca_no: str, range_key: str = "30") -> dict:
+    def usage(self, ca_no: str, range_key: str = "30", day: str = "") -> dict:
         try:
             path = excel_store.account_file(self._settings["excel_folder"], ca_no)
             df = self._frame(path)
             stats = usage_stats.summarise(df, range_key,
-                                          billing_start_day=config.billing_start_day(self._settings, ca_no))
+                                          billing_start_day=config.billing_start_day(self._settings, ca_no),
+                                          day=day)
             stats["gaps"] = [d.isoformat() for d in excel_store.find_gaps(df)]
             stats["file"] = str(path)
             return {"ok": True, **stats}

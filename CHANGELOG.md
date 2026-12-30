@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.0.1_ppfoong_mod4 — 31 Dec 2026
+### New
+- **Changed the Latest Full Day card to pickable Full Day card** Changed the Latest Full Day card from fixed date to user selectable Full Day card.
+
 ## v2.0.1_ppfoong_mod3 — 30 Dec 2026
 ### New
 - **Added more selections for data range** Added buttons for Last Billing Month, This Billing Month and YTD.

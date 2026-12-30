@@ -47,7 +47,7 @@ def test_summarise_shapes_and_totals():
     assert len(s["daily"]["labels"]) == 30 and s["daily"]["labels"][-1] == "2026-10-27"
     assert s["monthly"]["labels"] == ["2026-08", "2026-09", "2026-10"]
     assert len(s["profile"]["weekday"]) == 48 and s["profile"]["weekday"][0] == 0.5
-    assert s["latest_day"]["date"] == "2026-10-27" and len(s["latest_day"]["kwh"]) == 48
+    assert s["day"]["date"] == "2026-10-27" and len(s["day"]["kwh"]) == 48
     assert usage_stats.summarise(frame(rows), "all")["kpi"]["days"] == 88
 
 
@@ -97,7 +97,7 @@ def test_summarise_billing_month_without_readings_yet():
     json.dumps(s, allow_nan=False)  # the window must be able to receive it
     assert not s["empty"] and s["kpi"]["days"] == 0 and s["kpi"]["total_kwh"] == 0
     assert s["kpi"]["min_day"] is None and s["daily"]["labels"] == []
-    assert s["latest_day"]["date"] == "2026-12-04"
+    assert s["day"]["date"] == "2026-12-04"
 
 @pytest.mark.parametrize("today, day, since, until, days", [
     (date(2026, 12, 30), 5, "2026-11-05", "2026-12-04", 30),
@@ -128,4 +128,15 @@ def test_billing_cycles_with_start_day_31():
     df = frame(make_days(date(2027, 1, 31), date(2027, 4, 1)))
     m = usage_stats.summarise(df, "all", billing_start_day=31)["monthly_billing"]
     assert m["periods"] == ["2027-01-31 to 2027-02-27", "2027-02-28 to 2027-03-30", "2027-03-31 to 2027-04-29"]
+
+
+def test_summarise_day_chart_follows_the_picked_date():
+    rows = make_days(date(2026, 10, 1), date(2026, 10, 3)) + make_days(date(2026, 10, 3), date(2026, 10, 4))[:4]
+    df = frame(rows)
+    pick = lambda day: usage_stats.summarise(df, "30", today=date(2026, 10, 3), day=day)["day"]
+    assert pick("")["date"] == "2026-10-02"  # the latest full day
+    assert pick("2026-10-01")["date"] == "2026-10-01" and len(pick("2026-10-01")["kwh"]) == 48
+    assert len(pick("2026-10-03")["kwh"]) == 4
+    assert pick("2026-10-04")["date"] == "2026-10-02"  # future
+    assert pick("2026-09-01")["kwh"] == []
 

@@ -11,7 +11,8 @@ TOU period per half hour:
 
 from __future__ import annotations
 
-from datetime import date
+from calendar import monthrange
+from datetime import date, timedelta
 
 import pandas as pd
 
@@ -39,6 +40,30 @@ PUBLIC_HOLIDAYS = frozenset(date.fromisoformat(d) for d in (
 
 RANGES = {"30": 30, "60": 60, "90": 90, "180": 180, "365": 365, "all": None}
 
+def billing_cycle_start(today: date, start_day: int) -> date:
+    """First day of the billing cycle that contains `today`. A start day the month does not have
+    (e.g. 31 in February) falls on the month's last day."""
+    def in_month(year: int, month: int) -> date:
+        return date(year, month, min(start_day, monthrange(year, month)[1]))
+
+    start = in_month(today.year, today.month)
+    if start > today:
+        previous = today.replace(day=1) - timedelta(days=1)
+        start = in_month(previous.year, previous.month)
+    return start
+
+
+def _monthly_by_billing_cycle(data: pd.DataFrame, start_day: int) -> dict:
+    """Last 24 billing cycles, each labelled by the month it starts in."""
+    dates = data[COL_TIMESTAMP].dt.date
+    starts = dates.map({d: billing_cycle_start(d, start_day) for d in dates.unique()})
+    totals = _split(data, starts).tail(24)
+    # 31 days after a cycle starts is always inside the next cycle.
+    ends = [billing_cycle_start(s + timedelta(days=31), start_day) - timedelta(days=1) for s in totals.index]
+    return {"labels": [f"{s:%Y-%m}" for s in totals.index],
+            "periods": [f"{s} to {e}" for s, e in zip(totals.index, ends)],
+            "peak": _r(totals["peak"]), "offpeak": _r(totals["offpeak"])}
+
 
 def classify(df: pd.DataFrame) -> pd.DataFrame:
     """Add `peak` (bool) and `estimated` (bool) columns. Returns a new frame."""
@@ -62,14 +87,30 @@ def _split(frame: pd.DataFrame, key) -> pd.DataFrame:
     return grouped.rename(columns={True: "peak", False: "offpeak"})[["peak", "offpeak"]]
 
 
-def summarise(df: pd.DataFrame, range_key: str = "30") -> dict:
+def summarise(df: pd.DataFrame, range_key: str = "30", *, today: date | None = None,
+              billing_start_day: int = 1) -> dict:
     """Everything the dashboard needs for one account, JSON-ready."""
     if df.empty:
         return {"empty": True}
     data = classify(df.dropna(subset=[COL_KWH]))
     last_ts = data[COL_TIMESTAMP].max()
-    days = RANGES.get(range_key, 30)
-    window = data if days is None else data[data[COL_TIMESTAMP] >= last_ts.normalize() - pd.Timedelta(days=days - 1)]
+    # "billing", "last_billing" and "ytd" count from the calendar (today); the others back from the latest reading.
+    today = today or date.today()
+    since = until = None  # until: last day of a period that has already ended
+    if range_key == "billing":
+        since = billing_cycle_start(today, billing_start_day)
+    elif range_key == "last_billing":
+        until = billing_cycle_start(today, billing_start_day) - timedelta(days=1)
+        since = billing_cycle_start(until, billing_start_day)
+    elif range_key == "ytd":
+        since = date(today.year, 1, 1)
+    if since is not None:
+        window = data[data[COL_TIMESTAMP] >= pd.Timestamp(since)]
+        if until is not None:
+            window = window[window[COL_TIMESTAMP] < pd.Timestamp(until + timedelta(days=1))]
+    else:
+        days = RANGES.get(range_key, 30)
+        window = data if days is None else data[data[COL_TIMESTAMP] >= last_ts.normalize() - pd.Timedelta(days=days - 1)]
 
     daily = _split(window, window[COL_TIMESTAMP].dt.date)
     monthly = _split(data, data[COL_TIMESTAMP].dt.to_period("M").astype(str)).tail(24)
@@ -102,7 +143,9 @@ def summarise(df: pd.DataFrame, range_key: str = "30") -> dict:
             "max_day": str(daily_totals.idxmax()) if len(daily_totals) else None,
             "max_day_kwh": round(float(daily_totals.max()), 2) if len(daily_totals) else 0,
             "days": int(len(daily_totals)),
-            "estimated_pct": round(100 * float(window["estimated"].mean()), 1),
+            "estimated_pct": round(100 * float(window["estimated"].mean()), 1) if len(window) else 0,
+            "since": since.isoformat() if since else None,
+            "until": until.isoformat() if until else None,
             "first": data[COL_TIMESTAMP].min().strftime("%Y-%m-%d %H:%M"),
             "latest": last_ts.strftime("%Y-%m-%d %H:%M"),
             "rows": int(len(data)),
@@ -111,6 +154,7 @@ def summarise(df: pd.DataFrame, range_key: str = "30") -> dict:
                   "peak": _r(daily["peak"]), "offpeak": _r(daily["offpeak"])},
         "monthly": {"labels": list(monthly.index),
                     "peak": _r(monthly["peak"]), "offpeak": _r(monthly["offpeak"])},
+        "monthly_billing": _monthly_by_billing_cycle(data, billing_start_day),
         "profile": {"labels": [f"{h // 2:02d}:{(h % 2) * 30:02d}" for h in range(48)],
                     "weekday": _r(profile.get(False, pd.Series(dtype=float)).reindex(range(48))),
                     "weekend": _r(profile.get(True, pd.Series(dtype=float)).reindex(range(48)))},

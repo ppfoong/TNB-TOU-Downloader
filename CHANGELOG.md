@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.0.1_ppfoong_mod3 — 30 Dec 2026
+### New
+- **Added more selections for data range** Added buttons for Last Billing Month, This Billing Month and YTD.
+
+- **Added handling of billing cycle for each of the TNB accounts** Beside calendar month, now you can also view
+  monthly usage based on billing cycle of the account.
+
 ## v2.0.1_ppfoong_mod2 — 25 Dec 2026
 ### New
 - **Added total in tooltip of Daily Usage and Monthly Totals bars** Beside Peak and Off-peak information,

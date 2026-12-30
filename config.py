@@ -11,7 +11,10 @@ Schema:
   browser            "chrome" (default) or "edge"
   bootstrap_start    first day to download for an account with no Excel file yet (YYYY-MM-DD);
                      "" = DEFAULT_BOOTSTRAP_DAYS before the first sync
-  accounts           {caNo: {name, guid, smartmeter_url, sdpudcid}} learned from the portal
+  accounts           {caNo: {name, guid, smartmeter_url, sdpudcid}} learned from the portal,
+                     plus billing_start_day once the user sets it for that account
+  billing_start_day  default billing cycle start day (1-31) for accounts without their own
+  monthly_basis      Monthly totals chart grouped by "calendar" (default) month or "billing" cycle
   setup_done         true once the first-run screen (folder + first download date) is finished
 """
 
@@ -41,6 +44,7 @@ DEFAULT_BOOTSTRAP_DAYS = 60
 # "not chosen" so existing installs get the short default too.
 OLD_DEFAULT_BOOTSTRAP_START = "2024-01-01"
 BROWSERS = ("chrome", "edge")
+MONTHLY_BASES = ("calendar", "billing")
 
 # Keys from the cookie/cloudscraper era. Dropped on load so the plaintext password and stale
 # cookies never get written back to disk.
@@ -54,6 +58,8 @@ DEFAULTS = {
     "selected_account": "",  # filled with the first account found at sign-in
     "browser": "chrome",
     "bootstrap_start": "",  # "" = DEFAULT_BOOTSTRAP_DAYS before the first sync
+    "billing_start_day": 1,
+    "monthly_basis": "calendar",
     "accounts": {},
     "setup_done": False,  # first-run screen (Excel folder + first download date) finished
 }
@@ -75,6 +81,33 @@ def parse_bootstrap_start(value: str | None, today: date) -> str:
         raise ValueError("First download date cannot be in the future.")
     return picked.isoformat()
 
+def parse_billing_start_day(value: object) -> int:
+    """Validate the billing cycle start day from the UI or settings.json."""
+    try:
+        day = int(str(value))
+    except ValueError:
+        day = 0
+    if not 1 <= day <= 31:
+        raise ValueError("Billing cycle start day must be between 1 and 31.")
+    return day
+
+def billing_start_day(settings: dict, ca_no: str) -> int:
+    """The account's own billing cycle start day, else the default one."""
+    default = settings.get("billing_start_day", 1)
+    try:
+        return parse_billing_start_day(settings.get("accounts", {}).get(ca_no, {}).get("billing_start_day", default))
+    except ValueError:
+        return default
+
+
+def merge_accounts(current: dict, synced: dict) -> dict:
+    """Account cache after a portal task. The portal's data is taken from `synced` (a copy made when
+    the task started); billing days come from `current`, as the user may have changed them since."""
+    merged = {ca_no: dict(acc) for ca_no, acc in {**current, **synced}.items()}
+    for ca_no, acc in current.items():
+        if "billing_start_day" in acc:
+            merged[ca_no]["billing_start_day"] = acc["billing_start_day"]
+    return merged
 
 def migrate_legacy(raw: dict) -> dict:
     """Map an old settings.json onto the new schema (pure; returns a new dict)."""
@@ -92,6 +125,12 @@ def migrate_legacy(raw: dict) -> dict:
         settings["bootstrap_start"] = ""
     if settings["browser"] not in BROWSERS:
         settings["browser"] = "chrome"
+    if settings["monthly_basis"] not in MONTHLY_BASES:
+        settings["monthly_basis"] = "calendar"
+    try:
+        settings["billing_start_day"] = parse_billing_start_day(settings["billing_start_day"])
+    except ValueError:
+        settings["billing_start_day"] = 1
     return settings
 
 

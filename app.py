@@ -71,6 +71,11 @@ class Api:
         self._settings = settings
         config.save_settings(settings)
 
+    def _save_portal_result(self, settings: dict) -> None:
+        """Save what a sign-in or account refresh returned, keeping billing days set meanwhile."""
+        accounts = config.merge_accounts(self._settings.get("accounts", {}), settings.get("accounts", {}))
+        self._save({**settings, "accounts": accounts})
+
     def _run(self, label: str, work):
         """Run one browser/file task at a time and turn errors into friendly messages."""
         if not self._busy.acquire(blocking=False):
@@ -110,7 +115,9 @@ class Api:
             "selected_account": s.get("selected_account", ""),
             "excel_folder": s["excel_folder"],
             "browser": s.get("browser", "chrome"),
+            "billing_start_day": config.billing_start_day(s, s.get("selected_account", "")),
             "bootstrap_start": s.get("bootstrap_start") or config.default_bootstrap_start(date.today()),
+            "monthly_basis": s.get("monthly_basis", "calendar"),
             "setup_done": bool(s.get("setup_done")),
             "busy": self._busy.locked(),
         }
@@ -133,7 +140,7 @@ class Api:
             self._log("Signing in to myTNB (no browser window needed)...")
             accounts, settings, mode = sync.refresh_accounts({**self._settings, "email": email}, password, log=self._log)
             credentials.set_password(email, password)  # saved only after myTNB accepted it
-            self._save(settings)
+            self._save_portal_result(settings)
             self._log(f"Signed in. Found {len(accounts)} account(s).")
             return self.get_state()
 
@@ -142,7 +149,7 @@ class Api:
     def refresh_accounts(self) -> dict:
         def work():
             accounts, settings, _ = sync.refresh_accounts(self._settings, self._password(), log=self._log)
-            self._save(settings)
+            self._save_portal_result(settings)
             self._log(f"Account list updated ({len(accounts)} account(s)).")
             return self.get_state()
         return self._run("Refresh accounts", work)
@@ -170,13 +177,31 @@ class Api:
         prefs = prefs or {}
         browser = prefs.get("browser", self._settings.get("browser"))
         start = prefs.get("bootstrap_start", self._settings.get("bootstrap_start"))
+        ca_no = prefs.get("ca_no") or self._settings.get("selected_account", "")
+        billing_day = None
+        if "billing_start_day" in prefs:
+            if ca_no not in self._settings.get("accounts", {}):
+                return {"ok": False, "error": "Unknown account."}
+            try:
+                billing_day = config.parse_billing_start_day(prefs["billing_start_day"])
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
         if browser not in config.BROWSERS:
             return {"ok": False, "error": "Browser must be Chrome or Edge."}
         try:
             start = config.parse_bootstrap_start(start, date.today())
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
-        self._save({**self._settings, "browser": browser, "bootstrap_start": start})
+        settings = {**self._settings, "browser": browser, "bootstrap_start": start}
+        if billing_day is not None:
+            settings = config.with_account(settings, ca_no, billing_start_day=billing_day)
+        self._save(settings)
+        return self.get_state()
+
+    def set_monthly_basis(self, basis: str) -> dict:
+        if basis not in config.MONTHLY_BASES:
+            return {"ok": False, "error": "Unknown monthly grouping."}
+        self._save({**self._settings, "monthly_basis": basis})
         return self.get_state()
 
     def finish_setup(self, prefs: dict) -> dict:
@@ -244,7 +269,7 @@ class Api:
     def _merge_sync_settings(self, settings: dict) -> None:
         """Take only the account cache from a sync: the user may change other settings
         (selected account, browser...) while a long download is running."""
-        accounts = {**self._settings.get("accounts", {}), **settings.get("accounts", {})}
+        accounts = config.merge_accounts(self._settings.get("accounts", {}), settings.get("accounts", {}))
         self._save({**self._settings, "accounts": accounts})
 
     def _frame(self, path: Path):
@@ -258,7 +283,8 @@ class Api:
         try:
             path = excel_store.account_file(self._settings["excel_folder"], ca_no)
             df = self._frame(path)
-            stats = usage_stats.summarise(df, range_key)
+            stats = usage_stats.summarise(df, range_key,
+                                          billing_start_day=config.billing_start_day(self._settings, ca_no))
             stats["gaps"] = [d.isoformat() for d in excel_store.find_gaps(df)]
             stats["file"] = str(path)
             return {"ok": True, **stats}

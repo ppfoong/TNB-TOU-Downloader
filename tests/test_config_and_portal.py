@@ -4,7 +4,8 @@ from datetime import date
 import pytest
 
 import config
-from tnb_portal import classify_url, find_sdpudcid, parse_account_items
+import window_place
+from tnb_portal import classify_url, find_sdpudcid, parse_account_items, parse_bill
 
 LEGACY = {
     "cookie_string": "A=B", "saved_session_cookie": "x", "password": "secret-value",
@@ -162,3 +163,43 @@ def test_merge_accounts_keeps_billing_day_changed_during_a_sync():
     merged = config.merge_accounts(current, synced)
     assert merged["1"] == {"name": "Home", "sdpudcid": "9", "billing_start_day": 17}
     assert merged["2"] == {"name": "Shop"}
+
+
+DASHBOARD_TEXT = (
+    "Billing Summary\nBill Date\t14-Dec-2026\nMy Previous Balance\tRM 0.00\nMy Current Charges\tRM 24.48\n"
+    "Rounding Adjustment\tRM 0.02\nMy Amount Due\nRM15.40\nDue Date: 13-Jan-2027\nView Bill\nPay Bill")
+
+
+def test_parse_bill_reads_amount_and_due_date():
+    assert parse_bill(DASHBOARD_TEXT) == {"amount": 15.4, "due": "2027-01-13", "bill_date": "2026-12-14"}
+
+
+def test_parse_bill_credit_nothing_due_and_unreadable():
+    assert parse_bill("My Amount Due\nRM -1,234.50")["amount"] == -1234.5
+    assert parse_bill("My Amount Due\nRM 5.00 CR")["amount"] == -5.0
+    assert parse_bill("My Amount Due\nRM 0.00\nDue Date: --") == {"amount": 0.0, "due": None, "bill_date": None}
+    assert parse_bill("My Amount Due\nRM 15.40") is None  # owed, but no deadline found
+    assert parse_bill("Billing Summary\nMy Current Charges RM 24.48") is None
+
+
+def test_parse_bill_paid_up_account():
+    text = ("Billing Summary\nBill Date\t07-Dec-2026\nMy Previous Balance\tRM 0.00\nMy Current Charges\tRM 193.57\n"
+            "Rounding Adjustment\t-RM 0.02\nI've cleared all bills\nRM0.00\nView Bill\nPay Bill")
+    assert parse_bill(text) == {"amount": 0.0, "due": None, "bill_date": "2026-12-07"}
+    assert parse_bill(text.replace("I've", "I\u2019ve"))["amount"] == 0.0
+    assert parse_bill(text.replace("RM0.00\n", "")) is None  # figure not loaded yet
+
+
+def test_parse_bill_reads_last_payment_date():
+    text = ("I've cleared all bills\nRM0.00\nView Bill\nPay Bill\nPayment History\nLAST PAYMENT AMOUNT\n"
+            "RM 193.55\nLAST PAYMENT DATE\n14-Dec-2026\nView More")
+    assert parse_bill(text)["last_paid"] == "2026-12-14"
+    assert parse_bill(text)["last_paid_amount"] == 193.55
+    assert parse_bill(text)["amount"] == 0.0
+
+
+def test_window_is_centred_under_display_scaling():
+    # 1920x1080 at 100 %, taskbar 40 px
+    assert window_place.centred((0, 0, 1920, 1040), 1.0, 1500, 900) == {"width": 1500, "height": 900, "x": 210, "y": 70}
+    # the same screen at 125 %: the window must shrink to the height that is left
+    assert window_place.centred((0, 0, 1920, 1030), 1.25, 1500, 900) == {"width": 1500, "height": 824, "x": 18, "y": 0}

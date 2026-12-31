@@ -83,8 +83,34 @@ function setBusy(busy) {
 }
 
 /* ── Views ─────────────────────────────────────────────────────────── */
+/* Amount due card, from what the last sync read for the selected account. */
+function showBill(bill) {
+  let amount = "–", due = "Press Sync now to read it from myTNB", overdue = false;
+  if (bill && bill.error) due = "Could not read it. Please check on myTNB.";
+  else if (bill) {
+    amount = `RM ${fmt(Math.abs(bill.amount), 2)}`;
+    if (bill.amount < 0) due = "In credit: nothing to pay";
+    else if (bill.amount === 0) {
+      const sum = bill.last_paid_amount == null ? "" : `RM ${fmt(bill.last_paid_amount, 2)} on `;
+      due = bill.last_paid ? `Last payment: ${sum}${bill.last_paid}` : "Nothing to pay";
+    }
+    else {
+      // Both dates are read as UTC midnight, so the difference is a whole number of days.
+      const days = Math.round((new Date(bill.due) - new Date(localIso(new Date()))) / 86400000);
+      const count = `${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"}`;
+      overdue = days < 0;
+      due = `Due ${bill.due} · ${overdue ? `overdue by ${count}` : days ? `${count} left` : "today"}`;
+    }
+  }
+  $("kBill").textContent = amount;
+  $("kBillDue").textContent = due;
+  $("kBillChecked").textContent = bill ? `Checked ${bill.checked}` : "";
+  $("billCard").classList.toggle("overdue", overdue);
+}
+
 function render(newState) {
   state = newState;
+  showBill(state.bill);
   const signedIn = state.signed_in && state.accounts.length > 0;
   const needsSetup = signedIn && !state.setup_done;
   $("loginView").classList.toggle("hidden", signedIn);

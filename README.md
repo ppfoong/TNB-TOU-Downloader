@@ -3,7 +3,7 @@
 Windows desktop app that downloads your 30-minute TOU smart-meter readings from the myTNB
 **Smart Living** portal into Excel (one file per account) and shows them on a built-in dashboard.
 
-Version 2.0.1_ppfoong_mod4 See [CHANGELOG.md](CHANGELOG.md) for what changed.
+Version 2.0.1_ppfoong_mod5 See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 > Personal tool, not affiliated with or endorsed by TNB. It uses your own myTNB login and reads
 > the same data you see on the myTNB website.
@@ -41,6 +41,9 @@ The first start installs the packages from `requirements.txt` by itself.
 | Re-try incomplete days | Click **Fill gaps** in the app, or `python main.py --fill-gaps` |
 | Other account from CLI | `python main.py --account 210000000002` / `python main.py --list` |
 | Build the exe | **Build EXE.bat** (runs the tests first; keeps `dist\settings.json`) |
+
+Double-click a bar in Monthly totals to show that month or billing cycle, or a bar in Daily usage
+to show that day.
 
 Settings (gear icon): Excel folder, browser (Chrome/Edge), first download date for new accounts
 (default: 2 months back), billing cycle start day for the selected account (1-31, default 1), sign out.

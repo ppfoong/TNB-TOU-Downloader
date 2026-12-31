@@ -96,8 +96,11 @@ def summarise(df: pd.DataFrame, range_key: str = "30", *, today: date | None = N
     last_ts = data[COL_TIMESTAMP].max()
     # "billing", "last_billing" and "ytd" count from the calendar (today); the others back from the latest reading.
     today = today or date.today()
-    since = until = None  # until: last day of a period that has already ended
-    if range_key == "billing":
+    since = until = None  # until: last day of a fixed period
+    custom = ":" in range_key  # "YYYY-MM-DD:YYYY-MM-DD", e.g. a bar picked in the Monthly totals chart
+    if custom:
+        since, until = (date.fromisoformat(part) for part in range_key.split(":"))
+    elif range_key == "billing":
         since = billing_cycle_start(today, billing_start_day)
     elif range_key == "last_billing":
         until = billing_cycle_start(today, billing_start_day) - timedelta(days=1)
@@ -123,6 +126,9 @@ def summarise(df: pd.DataFrame, range_key: str = "30", *, today: date | None = N
     complete_days = day_counts[day_counts >= 48].index
     latest_day = max(complete_days) if len(complete_days) else last_ts.date()
     # The single-day chart shows the day the user picked; none, or a future one, means the latest full day.
+    # For a picked period the default is its last day that has readings.
+    if custom and len(window):
+        latest_day = window[COL_TIMESTAMP].max().date()
     shown_day = date.fromisoformat(day) if day else latest_day
     if shown_day > today:
         shown_day = latest_day

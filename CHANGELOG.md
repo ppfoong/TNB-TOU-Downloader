@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.0.1_ppfoong_mod5 — 31 Dec 2026
+### New
+- **Double-click a Monthly Totals bar** Daily Usage switches to that bar's dates. In Billing cycle view, it uses the cycle's start and end dates.
+  Total Usage, Average per Day, Peak Share, Off-Peak, Peak vs Off-peak and Average Load Profile follow the same period, and Total Usage shows
+  its dates. Full Day shows the last day of the period. For a month or cycle still in progress, that's the latest day with readings. No range
+  button stays highlighted. Click one to go back, or switch accounts.
+
+- **Double-click a Daily Usage bar** Full Day changes to that day. The other cards stay as they are.
+
 ## v2.0.1_ppfoong_mod4 — 31 Dec 2026
 ### New
 - **Changed the Latest Full Day card to pickable Full Day card** Changed the Latest Full Day card from fixed date to user selectable Full Day card.

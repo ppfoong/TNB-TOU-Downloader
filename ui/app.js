@@ -137,9 +137,50 @@ function stepDay(offset) {
 
 let latestLoad = 0;  // quick clicks start several loads; only the newest may draw
 
+/* `range` is a preset key, or "from:to" after double-clicking a month. Such dates belong to one account. */
+let presetRange = "30", rangeAccount = "", shownData = null;
+
+function showActiveRange() {
+  for (const b of $("rangeSeg").children) b.classList.toggle("active", b.dataset.range === range);
+}
+
+/* Index of the bar under the mouse, or null when the click missed every bar. */
+function barAt(id, event) {
+  const hit = charts[id] && charts[id].getElementsAtEventForMode(event, "nearest", { intersect: true }, false)[0];
+  return hit ? hit.index : null;
+}
+
+async function showDayFromBar(event) {
+  const i = barAt("dailyChart", event);
+  if (i === null) return;
+  const day = shownData.daily.labels[i];
+  pickedDay = { account: state.selected_account, date: day };
+  if (await loadDashboard()) toast(`Full Day graph updated to ${day} (${WEEKDAYS[new Date(day).getUTCDay()]}).`, "good");
+}
+
+async function showPeriodFromBar(event) {
+  const i = barAt("monthlyChart", event);
+  if (i === null) return;
+  let from, to;
+  if (state.monthly_basis === "billing") {
+    [from, to] = shownData.monthly_billing.periods[i].split(" to ");
+  } else {
+    const [year, month] = shownData.monthly.labels[i].split("-").map(Number);
+    from = `${shownData.monthly.labels[i]}-01`;
+    to = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);  // day 0 = last day of this month
+  }
+  range = `${from}:${to}`;
+  rangeAccount = state.selected_account;
+  pickedDay = { account: state.selected_account, date: "" };
+  showActiveRange();
+  if (await loadDashboard()) toast(`Daily Usage graph updated: ${from} to ${to}.`, "good");
+}
+
+
 async function loadDashboard() {
   if (!state || !state.selected_account || !state.setup_done) return;
   if (pickedDay.account !== state.selected_account) pickedDay = { account: state.selected_account, date: "" };
+  if (range.includes(":") && rangeAccount !== state.selected_account) { range = presetRange; showActiveRange(); }
   const load = ++latestLoad;
   const data = await call("usage", state.selected_account, range, pickedDay.date);
   if (load !== latestLoad) return;
@@ -170,7 +211,9 @@ async function loadDashboard() {
   $("kEst").textContent = k.estimated_pct > 0
     ? `${k.estimated_pct}% of readings pre-TOU: split estimated by the TOU rule`
     : "Split from TNB's TOU categories";
+  shownData = data;
   drawCharts(data);
+  return true;
 }
 
 const fmt = (n, digits = 0) => Number(n).toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
@@ -406,10 +449,12 @@ function wire() {
   $("rangeSeg").addEventListener("click", (e) => {
     const btn = e.target.closest("button");
     if (!btn) return;
-    range = btn.dataset.range;
-    for (const b of $("rangeSeg").children) b.classList.toggle("active", b === btn);
+    range = presetRange = btn.dataset.range;
+    showActiveRange();
     loadDashboard();
   });
+  $("dailyChart").addEventListener("dblclick", showDayFromBar);
+  $("monthlyChart").addEventListener("dblclick", showPeriodFromBar);
   $("monthlySeg").addEventListener("click", async (e) => {
     const btn = e.target.closest("button");
     if (!btn) return;

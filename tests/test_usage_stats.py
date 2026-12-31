@@ -140,3 +140,11 @@ def test_summarise_day_chart_follows_the_picked_date():
     assert pick("2026-10-04")["date"] == "2026-10-02"  # future
     assert pick("2026-09-01")["kwh"] == []
 
+
+def test_summarise_picked_period():
+    df = frame(make_days(date(2026, 10, 1), date(2026, 12, 11), kwh=0.5))
+    s = usage_stats.summarise(df, "2026-11-01:2026-11-30", today=date(2026, 12, 11))
+    assert (s["kpi"]["days"], s["kpi"]["total_kwh"]) == (30, 720.0)
+    assert s["day"]["date"] == "2026-11-30"  # last day of the period
+    current = usage_stats.summarise(df, "2026-12-01:2026-12-31", today=date(2026, 12, 11))
+    assert current["day"]["date"] == "2026-12-10" and current["kpi"]["days"] == 10

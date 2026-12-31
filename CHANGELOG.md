@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.0.1_ppfoong_mod6 — 31 Dec 2026
+### New
+- **Added Amount Due card** Added a new card for Amount Due info.
+
 ## v2.0.1_ppfoong_mod5 — 31 Dec 2026
 ### New
 - **Double-click a Monthly Totals bar** Daily Usage switches to that bar's dates. In Billing cycle view, it uses the cycle's start and end dates.

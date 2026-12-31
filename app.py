@@ -30,6 +30,7 @@ import usage_stats
 from excel_store import ExcelLockedError
 from tnb_data import ApiError
 from tnb_portal import PortalError
+from window_place import window_geometry
 
 logger = logging.getLogger("tnb")
 
@@ -115,6 +116,7 @@ class Api:
             "selected_account": s.get("selected_account", ""),
             "excel_folder": s["excel_folder"],
             "browser": s.get("browser", "chrome"),
+            "bill": s.get("accounts", {}).get(s.get("selected_account", ""), {}).get("bill"),
             "billing_start_day": config.billing_start_day(s, s.get("selected_account", "")),
             "bootstrap_start": s.get("bootstrap_start") or config.default_bootstrap_start(date.today()),
             "monthly_basis": s.get("monthly_basis", "calendar"),
@@ -299,7 +301,8 @@ def main() -> None:
     api = Api()
     window = webview.create_window(
         "TNB Smart Sync", url=str(UI_DIR / "index.html"), js_api=api,
-        width=1320, height=900, min_size=(980, 680), background_color="#0f1419")
+        min_size=(980, 680), background_color="#0f1419",
+        **window_geometry(1500, 900))  # 1500 wide fits the longest line in the Amount due card
     api.attach(window)
     webview.start(debug="--debug" in sys.argv)
 

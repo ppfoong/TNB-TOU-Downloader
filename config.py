@@ -13,6 +13,8 @@ Schema:
                      "" = DEFAULT_BOOTSTRAP_DAYS before the first sync
   accounts           {caNo: {name, guid, smartmeter_url, sdpudcid}} learned from the portal,
                      plus billing_start_day once the user sets it for that account
+                     and bill {amount, due, bill_date, last_paid, last_paid_amount, checked} 
+                     read at the last sync
   billing_start_day  default billing cycle start day (1-31) for accounts without their own
   monthly_basis      Monthly totals chart grouped by "calendar" (default) month or "billing" cycle
   setup_done         true once the first-run screen (folder + first download date) is finished

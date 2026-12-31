@@ -25,7 +25,7 @@ import logging
 import os
 import re
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
@@ -54,6 +54,8 @@ SMARTLIVING_USAGE_PATH = "/commodity/electric/usage"
 DATA_READY_TIMEOUT_S = 40
 DATA_READY_POLL_S = 3
 DATA_READY_OK_STREAK = 2
+BILL_TIMEOUT_S = 20
+BILL_SETTLE_S = 4  # the figures must stop changing: they load after the account is clicked
 FETCH_TIMEOUT_S = 120
 # Pause between usage requests so a long download looks like a person clicking through months,
 # not a burst. TNB blocks the session for ~30 min when it sees too many calls too fast.
@@ -201,6 +203,38 @@ const blocked = !!btn && btn.classList.contains('maintenance-disabled');
 if (!banner && !blocked) return null;
 return (banner ? banner.innerText.trim().split('\\n')[0] : '') || 'Login is disabled on the website';
 """
+
+
+def parse_bill(text: str) -> dict | None:
+    """Amount due and due date from the visible text of the myTNB dashboard, or None if not found.
+    A credit balance ("-RM 5.00", "RM -5.00" or "RM 5.00 CR") comes out negative."""
+    found = re.search(r"Amount Due\s*(-)?\s*RM\s*(-)?\s*([\d,]+\.\d{2})(\s*CR\b)?", text or "", re.IGNORECASE)
+    # A paid-up account has no "Amount Due" heading and no due date: it shows "I've cleared all bills".
+    cleared = None if found else re.search(r"cleared all bills\s*RM\s*0\.00\b", text or "", re.IGNORECASE)
+    if not found and not cleared:
+        return None
+
+    def read_date(pattern: str, where: str) -> str | None:
+        match = re.search(pattern + r"\s*:?\s*(\d{1,2}-[A-Za-z]{3}-\d{4})", where, re.IGNORECASE)
+        try:
+            return datetime.strptime(match.group(1), "%d-%b-%Y").date().isoformat() if match else None
+        except ValueError:
+            return None
+
+    paid = read_date("Last Payment Date", text)  # from the Payment History box, if shown
+    history = {"last_paid": paid} if paid else {}
+    sum_paid = re.search(r"Last Payment Amount\s*:?\s*RM\s*([\d,]+\.\d{2})", text, re.IGNORECASE)
+    if paid and sum_paid:
+        history["last_paid_amount"] = float(sum_paid.group(1).replace(",", ""))
+    if cleared:
+        return {"amount": 0.0, "due": None, "bill_date": read_date("Bill Date", text), **history}
+    amount = float(found.group(3).replace(",", ""))
+    if any(found.group(i) for i in (1, 2, 4)):
+        amount = -amount
+    due = read_date("Due Date", text[found.end():found.end() + 100])
+    if amount > 0 and not due:
+        return None  # money owed but no deadline readable: better to report a failure
+    return {"amount": amount, "due": due, "bill_date": read_date("Bill Date", text), **history}
 
 
 class TnbPortal:
@@ -435,12 +469,38 @@ class TnbPortal:
             raise PortalError("The 'View Energy Usage' link did not appear for this account.")
         return link
 
+
+    def read_bill(self) -> dict:
+        """The selected account's amount due, read from the dashboard. Never raises: a bill that
+        cannot be read must not stop the usage download."""
+        seen = {"bill": None, "since": 0.0}
+
+        def settled():
+            bill = parse_bill(self.driver.execute_script("return document.body.innerText"))
+            if bill != seen["bill"]:
+                seen.update(bill=bill, since=time.monotonic())
+                return None
+            return bill if bill and time.monotonic() - seen["since"] >= BILL_SETTLE_S else None
+
+        try:
+            bill = self._wait(settled, BILL_TIMEOUT_S, step=1)
+        except WebDriverException as exc:
+            logger.warning("Could not read the bill: %s", exc.msg)
+            bill = None
+        checked = datetime.now().strftime("%Y-%m-%d %H:%M")
+        if not bill:
+            self.log("Could not read the amount due from myTNB.")
+            return {"error": True, "checked": checked}
+        self.log(f"Amount due: RM {bill['amount']:.2f}" + (f", due {bill['due']}." if bill["due"] else "."))
+        return {**bill, "checked": checked}
+
+
     # -- Smart Living --
 
     def open_smart_living(self, account: dict) -> dict:
         """
         Get the Smart Living tab ready for `account` ({ca_no, guid, smartmeter_url?, sdpudcid?}).
-        Returns {"smartmeter_url", "sdpudcid"} for caching.
+        Returns {"smartmeter_url", "sdpudcid"} for caching, plus "bill" when read from the dashboard.
         """
         # The saved link alone opens a Smart Living page whose data calls answer "redirect to
         # /login" (seen live 2026-10-29). Selecting the account on myTNB first gives a working
@@ -456,10 +516,11 @@ class TnbPortal:
 
         self.log(f"Selecting account {account.get('ca_no')}...")
         link = self._select_account(account["guid"])
+        bill = self.read_bill()  # before leaving the dashboard
         sdpudcid = self._open_link(link)
         if not sdpudcid:
             raise PortalError("Smart Living did not open for this account (no smart meter?).")
-        return {"smartmeter_url": link, "sdpudcid": sdpudcid}
+        return {"smartmeter_url": link, "sdpudcid": sdpudcid, "bill": bill}
 
     def _open_link(self, link: str) -> str | None:
         self.log("Opening Smart Living...")

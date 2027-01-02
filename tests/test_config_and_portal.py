@@ -5,7 +5,8 @@ import pytest
 
 import config
 import window_place
-from tnb_portal import classify_url, find_sdpudcid, parse_account_items, parse_bill, TnbPortal, PortalError
+from selenium.common.exceptions import WebDriverException
+from tnb_portal import NoConnection, classify_url, find_sdpudcid, parse_account_items, parse_bill, TnbPortal, PortalError
 
 LEGACY = {
     "cookie_string": "A=B", "saved_session_cookie": "x", "password": "secret-value",
@@ -241,3 +242,23 @@ def test_select_account_returns_only_the_requested_accounts_link():
 def test_select_account_refuses_when_the_click_does_nothing():
     with pytest.raises(PortalError):
         select("shop", shown="home", stuck=["shop"])
+
+
+@pytest.mark.parametrize("message, offline", [
+    ("unknown error: net::ERR_INTERNET_DISCONNECTED", True),
+    ("unknown error: net::ERR_NAME_NOT_RESOLVED", True),
+    ("unknown error: net::ERR_ABORTED", False),
+    ("timeout: Timed out receiving message from renderer", False),
+])
+def test_navigation_stops_only_when_server_is_unreachable(message, offline):
+    class Driver:
+        def get(self, url):
+            raise WebDriverException(message)
+
+    portal = TnbPortal.__new__(TnbPortal)
+    portal.driver = Driver()
+    if offline:
+        with pytest.raises(NoConnection):
+            portal._get("https://example.invalid/")
+    else:
+        portal._get("https://example.invalid/")

@@ -391,6 +391,8 @@ async function doSync(fillGaps = false) {
   setBusy(false);
   if (!res.ok) {
     toast(res.error, "err");
+    const fresh = await call("get_state");  // the Amount due card changes when a sync fails
+    if (fresh.ok) render(fresh);
     if (/sign in again|enter your email/i.test(res.error)) render({ ...state, signed_in: false });
     return;
   }

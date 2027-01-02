@@ -5,7 +5,7 @@ import pytest
 
 import config
 import window_place
-from tnb_portal import classify_url, find_sdpudcid, parse_account_items, parse_bill
+from tnb_portal import classify_url, find_sdpudcid, parse_account_items, parse_bill, TnbPortal, PortalError
 
 LEGACY = {
     "cookie_string": "A=B", "saved_session_cookie": "x", "password": "secret-value",
@@ -203,3 +203,41 @@ def test_window_is_centred_under_display_scaling():
     assert window_place.centred((0, 0, 1920, 1040), 1.0, 1500, 900) == {"width": 1500, "height": 900, "x": 210, "y": 70}
     # the same screen at 125 %: the window must shrink to the height that is left
     assert window_place.centred((0, 0, 1920, 1030), 1.25, 1500, 900) == {"width": 1500, "height": 824, "x": 18, "y": 0}
+
+
+class FakeDashboard:
+    """The account list and 'View Energy Usage' link; `stuck` accounts ignore clicks."""
+
+    def __init__(self, shown, stuck=()):
+        self.shown, self.stuck = shown, set(stuck)
+
+    def execute_script(self, script, *args):
+        if "li.click()" in script:
+            if args[0] not in self.stuck:
+                self.shown = args[0]
+            return True
+        if "view energy usage" in script:
+            return f"https://example/SmartMeter/{self.shown}"
+        return [{"id": guid, "text": guid} for guid in ("home", "shop")]
+
+
+def select(guid, **dashboard):
+    portal = TnbPortal("unused")
+    portal.driver = FakeDashboard(**dashboard)
+    portal._state = lambda: "dashboard"
+
+    def wait(condition, timeout, step=0):
+        return condition() or None
+
+    portal._wait = wait
+    return portal._select_account(guid)
+
+
+def test_select_account_returns_only_the_requested_accounts_link():
+    assert select("shop", shown="home").endswith("/shop")
+    assert select("home", shown="home").endswith("/home")  # already selected
+
+
+def test_select_account_refuses_when_the_click_does_nothing():
+    with pytest.raises(PortalError):
+        select("shop", shown="home", stuck=["shop"])

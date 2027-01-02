@@ -61,6 +61,11 @@ FETCH_TIMEOUT_S = 120
 # not a burst. TNB blocks the session for ~30 min when it sees too many calls too fast.
 MIN_FETCH_GAP_S = 5
 LAUNCH_RETRIES = 3
+# Chrome/Edge errors that mean the server was never reached. Waiting and retrying is pointless then.
+_NO_CONNECTION_RE = re.compile(
+    r"net::ERR_(INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|NAME_RESOLUTION_FAILED|ADDRESS_UNREACHABLE|"
+    r"NETWORK_ACCESS_DENIED|CONNECTION_(?:TIMED_OUT|REFUSED|RESET|CLOSED|FAILED)|TIMED_OUT|"
+    r"PROXY_CONNECTION_FAILED|TUNNEL_CONNECTION_FAILED)\b")
 
 _SDPUDCID_RE = re.compile(r'"sdpudcid"\s*:\s*"(\d+)"')
 _ACCOUNT_TEXT_RE = re.compile(r"^(.*?)\s*-\s*(\d{6,})\s*$", re.S)
@@ -70,6 +75,10 @@ Log = Callable[[str], None]
 
 class PortalError(RuntimeError):
     """Something on the myTNB side did not behave as expected."""
+
+
+class NoConnection(PortalError):
+    """The myTNB server could not be reached."""
 
 
 class LoginError(PortalError):
@@ -339,6 +348,10 @@ class TnbPortal:
         try:
             self.driver.get(url)
         except WebDriverException as exc:
+            failed = _NO_CONNECTION_RE.search(str(exc.msg))
+            if failed:
+                raise NoConnection("Cannot reach myTNB. Check your Internet connection, then sync again. "
+                                   f"({failed.group(0)})") from exc
             # Page-load timeouts are common on myTNB's heavy pages; the DOM is usually usable.
             logger.debug("Navigation to %s: %s", url, exc.msg)
 

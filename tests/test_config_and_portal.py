@@ -4,6 +4,7 @@ from datetime import date
 import pytest
 
 import config
+import sync
 import window_place
 from selenium.common.exceptions import WebDriverException
 from tnb_portal import NoConnection, classify_url, find_sdpudcid, parse_account_items, parse_bill, TnbPortal, PortalError
@@ -262,3 +263,26 @@ def test_navigation_stops_only_when_server_is_unreachable(message, offline):
             portal._get("https://example.invalid/")
     else:
         portal._get("https://example.invalid/")
+
+
+@pytest.mark.parametrize("error, tried, fatal", [
+    (PortalError("no meter"), ["1", "2", "3"], False),
+    (NoConnection("offline"), ["1", "2"], True),
+])
+def test_sync_all_carries_on_past_one_bad_account(monkeypatch, error, tried, fatal):
+    seen, failed = [], []
+
+    def fake(settings, ca_no, password, **kwargs):
+        seen.append(ca_no)
+        if ca_no == "2":
+            raise error
+        return sync.SyncResult(ca_no=ca_no, file="x", rows_added=5), settings
+
+    monkeypatch.setattr(sync, "download_all", fake)
+    if fatal:
+        with pytest.raises(NoConnection):
+            sync.sync_all({}, ["1", "2", "3"], None, on_failed=failed.append)
+    else:
+        outcomes, _ = sync.sync_all({}, ["1", "2", "3"], None, on_failed=failed.append)
+        assert [o["rows_added"] for o in outcomes] == [5, 0, 5]
+    assert seen == tried and failed == ["2"]

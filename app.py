@@ -242,12 +242,6 @@ class Api:
             name = self._settings.get("accounts", {}).get(ca_no, {}).get("name", ca_no)
             self._log(f"Sync started for {name} ({ca_no}){' with gap fill' if fill_gaps else ''}.")
             self._stop.clear()
-            result, settings = sync.download_all(
-                self._settings, ca_no, self._password(), fill_gaps=fill_gaps,
-                save=self._batch_saved, log=self._log, should_stop=self._stop.is_set,
-                sleep=self._stop.wait,  # wakes at once when Stop is pressed
-                status=lambda text: self._emit("status", text),
-                progress=lambda p: self._emit("progress", round(p, 3)))
             try:
                 result, settings = sync.download_all(
                     self._settings, ca_no, self._password(), fill_gaps=fill_gaps,

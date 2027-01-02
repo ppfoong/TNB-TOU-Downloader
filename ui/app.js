@@ -75,7 +75,7 @@ async function call(name, ...args) {
 }
 
 function setBusy(busy) {
-  for (const id of ["syncBtn", "refreshAccountsBtn", "fillGapsBtn", "loginBtn", "accountSelect"]) $(id).disabled = busy;
+  for (const id of ["syncBtn", "syncAllBtn", "refreshAccountsBtn", "fillGapsBtn", "loginBtn", "accountSelect"]) $(id).disabled = busy;
   $("stopBtn").classList.toggle("hidden", !busy);
   $("stopBtn").disabled = false;
   if (!busy) setJobStatus("");
@@ -128,6 +128,7 @@ function render(newState) {
     $("setupEstimate").textContent = estimateText($("setupStart").value);
     return;
   }
+  $("syncAllBtn").classList.toggle("hidden", state.accounts.length < 2);
   const select = $("accountSelect");
   select.replaceChildren(...state.accounts.map((a) => {
     const opt = document.createElement("option");
@@ -405,6 +406,23 @@ async function doSync(fillGaps = false) {
   loadDashboard();
 }
 
+async function doSyncAll() {
+  setBusy(true);
+  $("logPanel").classList.remove("collapsed");
+  const res = await call("sync_all");
+  setBusy(false);
+  if (res.ok) {
+    render(res.state);
+    toast(res.summary, res.complete ? "good" : "err");
+  } else {
+    toast(res.error, "err");
+    const fresh = await call("get_state");  // the Amount due card changes when a sync fails
+    if (fresh.ok) render(fresh);
+    if (/sign in again|enter your email/i.test(res.error)) render({ ...state, signed_in: false });
+  }
+  loadDashboard();
+}
+
 async function doRefreshAccounts() {
   setBusy(true);
   const res = await call("refresh_accounts");
@@ -468,6 +486,7 @@ function wire() {
     if (res.ok) render(res);
   });
   $("syncBtn").addEventListener("click", () => doSync(false));
+  $("syncAllBtn").addEventListener("click", doSyncAll);
   $("fillGapsBtn").addEventListener("click", () => doSync(true));
   $("refreshAccountsBtn").addEventListener("click", doRefreshAccounts);
   $("accountSelect").addEventListener("change", async (e) => {

@@ -248,6 +248,16 @@ class Api:
                 sleep=self._stop.wait,  # wakes at once when Stop is pressed
                 status=lambda text: self._emit("status", text),
                 progress=lambda p: self._emit("progress", round(p, 3)))
+            try:
+                result, settings = sync.download_all(
+                    self._settings, ca_no, self._password(), fill_gaps=fill_gaps,
+                    save=self._batch_saved, log=self._log, should_stop=self._stop.is_set,
+                    sleep=self._stop.wait,  # wakes at once when Stop is pressed
+                    status=lambda text: self._emit("status", text),
+                    progress=lambda p: self._emit("progress", round(p, 3)))
+            except Exception:
+                self._forget_bill(ca_no)
+                raise
             self._merge_sync_settings(settings)
             summary = f"Done: {result.rows_added} new reading(s), data from {result.first or '-'} to {result.latest or '-'}."
             if result.gaps:
@@ -257,6 +267,12 @@ class Api:
             self._log(summary)
             return {"result": asdict(result), "state": self.get_state()}
         return self._run("Sync", work)
+
+    def _forget_bill(self, ca_no: str) -> None:
+        """After a failed sync, show "could not read" rather than an amount that may be wrong."""
+        if ca_no in self._settings.get("accounts", {}):
+            failed = {"error": True, "checked": datetime.now().strftime("%Y-%m-%d %H:%M")}
+            self._save(config.with_account(self._settings, ca_no, bill=failed))
 
     def stop_sync(self) -> dict:
         if self._busy.locked():

@@ -445,30 +445,51 @@ class TnbPortal:
             " && /SmartMeter/i.test(a.href)); return a ? a.href : null;")
 
     def _select_account(self, guid: str) -> str:
-        """Click the account in the dashboard list and return its SmartMeter hand-off link."""
+        """Click the account in the dashboard list and return its SmartMeter hand-off link.
+
+        The page does not say which account it shows, so the only proof of a switch is the link
+        changing. Without that proof nothing is read: it could belong to another account."""
         if self._state() != "dashboard" or not self._account_items():
             self._get(DASHBOARD_URL)
             self._wait(self._account_items, PAGE_TIMEOUT_S)
-        before = self._energy_link()
+        link = self._switch_to(guid)
+        if link:
+            return link
+
+        # Unchanged: either it was already selected or the click did not work. Move to another
+        # account and back to find out.
+        current = self._energy_link()
+        others = [item["id"] for item in self._account_items() if item["id"] != guid]
+        if not others:  # the only account, so the page cannot be showing a different one
+            if current:
+                return current
+            raise PortalError("The 'View Energy Usage' link did not appear for this account.")
+        for other in others[:3]:
+            self._click_account(other)
+            if self._wait(lambda: self._energy_link() != current, 20):
+                link = self._switch_to(guid)
+                if link:
+                    return link
+                break
+        raise PortalError("myTNB did not switch to this account, so nothing was read. Please sync again.")
+
+    def _switch_to(self, guid: str) -> str | None:
+        """Click an account and return the new hand-off link, or None if the link did not change."""
+        before = self._wait(self._energy_link, 10)  # let the shown account finish loading first
+        self._click_account(guid)
+
+        def changed():
+            link = self._energy_link()
+            return link if link and link != before else None
+
+        return self._wait(changed, 20)
+
+    def _click_account(self, guid: str) -> None:
         clicked = self.driver.execute_script(
-            "window.__tnbMarker = 1;"
             "const li = [...document.querySelectorAll('li.accountListItem')].find(l => l.id === arguments[0]);"
             "if (!li) return false; li.click(); return true;", guid)
         if not clicked:
             raise PortalError("That account is not on the myTNB dashboard any more.")
-
-        def switched():
-            reloaded = not self.driver.execute_script("return window.__tnbMarker === 1")
-            link = self._energy_link()
-            if link and (link != before or reloaded):
-                return link
-            return None
-
-        link = self._wait(switched, 20) or self._energy_link()  # unchanged = it was already selected
-        if not link:
-            raise PortalError("The 'View Energy Usage' link did not appear for this account.")
-        return link
-
 
     def read_bill(self) -> dict:
         """The selected account's amount due, read from the dashboard. Never raises: a bill that

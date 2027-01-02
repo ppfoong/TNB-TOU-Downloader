@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.0.1_ppfoong_mod7 — 2 Jan 2027
+### Fixed
+- **Handling of broken Internet connection and account sync issue** Bug fixes related to sync issue.
+
 ## v2.0.1_ppfoong_mod6 — 31 Dec 2026
 ### New
 - **Added Amount Due card** Added a new card for Amount Due info.

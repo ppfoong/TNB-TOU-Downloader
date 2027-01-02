@@ -21,7 +21,8 @@ import config
 import excel_store
 from tnb_data import (ApiError, FetchResult, contiguous_runs, fetch_days, plan_chunks,
                       plan_chunks_newest_first, split_unavailable_tail)
-from tnb_portal import PortalError, SessionExpired, TnbPortal, TnbThrottled
+from tnb_portal import (BrowserBusyError, LoginError, NoConnection, PortalError, SessionExpired,
+                        TnbPortal, TnbThrottled)
 
 logger = logging.getLogger(__name__)
 
@@ -282,6 +283,62 @@ def download_all(settings: dict, ca_no: str, password: str | None, *, save: Call
         log("Stopped. Everything downloaded so far is saved; press Sync to continue.")
     result.rows_added = total_rows
     return result, settings
+
+
+def sync_all(settings: dict, ca_nos: list[str], password: str | None, *, save: Callable[[dict], None] = _noop,
+             on_failed: Callable[[str], None] = _noop, log: Log = _noop, status: Log = _noop,
+             progress: Progress = _noop, should_stop: Callable[[], bool] = lambda: False,
+             sleep: Callable[[float], object] = time.sleep, today: date | None = None,
+             portal_factory=make_portal) -> tuple[list[dict], dict]:
+    """
+    download_all() for each account in turn, in one browser so TNB sees one login. An account
+    that fails is reported and the next one still runs. No connection, a failed login or TNB
+    limiting requests would hit every account, so those end the whole run.
+    Returns ([{ca_no, name, rows_added, error}] for the accounts tried, settings).
+    """
+    shared = _SharedPortal(portal_factory)
+    outcomes: list[dict] = []
+    backlog = 0  # readings downloaded since the last pause
+    try:
+        for number, ca_no in enumerate(ca_nos, 1):
+            if should_stop():
+                break
+            # Routine syncs run back to back; after a large download TNB needs a break first.
+            if backlog >= RECENT_DAYS * 48:
+                log(f"Pausing {BATCH_PAUSE_S // 60} min before the next account so TNB does not block you.")
+                if not _pause(BATCH_PAUSE_S, "pausing before the next account", status, should_stop, sleep):
+                    break
+                backlog = 0
+            name = settings.get("accounts", {}).get(ca_no, {}).get("name") or ca_no
+            label = f"Account {number} of {len(ca_nos)}: {name}"
+            log(f"{label} ({ca_no})")
+            status(label)
+            outcome = {"ca_no": ca_no, "name": name, "rows_added": 0, "error": ""}
+            outcomes.append(outcome)
+            try:
+                result, settings = download_all(
+                    settings, ca_no, password, save=save, log=log, progress=progress,
+                    status=lambda text, label=label: status(f"{label}. {text}"),
+                    should_stop=should_stop, sleep=sleep, today=today, portal_factory=shared)
+            except (LoginError, NoConnection, BrowserBusyError):
+                on_failed(ca_no)
+                raise
+            except Exception as exc:  # noqa: BLE001 -- one bad account must not block the others
+                logger.warning("Sync of %s failed", ca_no, exc_info=True)
+                on_failed(ca_no)
+                outcome["error"] = str(exc)
+                log(f"Sync failed for {name}: {exc}")
+                shared.close()  # start the next account in a fresh browser
+                continue
+            outcome["rows_added"] = result.rows_added
+            backlog += result.rows_added
+            log(f"{name}: {result.rows_added} new reading(s), data up to {result.latest or '-'}.")
+            if result.throttled and not should_stop():
+                outcome["error"] = result.stopped
+                break
+    finally:
+        shared.close()
+    return outcomes, settings
 
 
 def _pause(seconds: int, why: str, status: Log, should_stop: Callable[[], bool],

@@ -262,6 +262,33 @@ class Api:
             return {"result": asdict(result), "state": self.get_state()}
         return self._run("Sync", work)
 
+    def sync_all(self) -> dict:
+        """Sync every account on the login, one after another (sync.sync_all)."""
+        def work():
+            accounts = [a["ca_no"] for a in self._accounts_view()]  # the selected account first
+            if not accounts:
+                raise ValueError("No accounts yet -- reload the account list first.")
+            self._log(f"Sync started for all {len(accounts)} account(s).")
+            self._stop.clear()
+            outcomes, settings = sync.sync_all(
+                self._settings, accounts, self._password(),
+                save=self._batch_saved, on_failed=self._forget_bill, log=self._log,
+                should_stop=self._stop.is_set, sleep=self._stop.wait,
+                status=lambda text: self._emit("status", text),
+                progress=lambda p: self._emit("progress", round(p, 3)))
+            self._merge_sync_settings(settings)
+            failed = [o["name"] for o in outcomes if o["error"]]
+            summary = (f"Synced {len(outcomes) - len(failed)} of {len(accounts)} account(s), "
+                       f"{sum(o['rows_added'] for o in outcomes):,} new reading(s).")
+            if failed:
+                summary += f" Failed: {', '.join(failed)}."
+            if self._stop.is_set():
+                summary += " Stopped by you."
+            self._log(f"Done: {summary}")
+            return {"summary": summary, "complete": len(outcomes) == len(accounts) and not failed,
+                    "state": self.get_state()}
+        return self._run("Sync all", work)
+
     def _forget_bill(self, ca_no: str) -> None:
         """After a failed sync, show "could not read" rather than an amount that may be wrong."""
         if ca_no in self._settings.get("accounts", {}):

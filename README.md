@@ -3,7 +3,7 @@
 Windows desktop app that downloads your 30-minute TOU smart-meter readings from the myTNB
 **Smart Living** portal into Excel (one file per account) and shows them on a built-in dashboard.
 
-Version 2.0.1_ppfoong_mod7 See [CHANGELOG.md](CHANGELOG.md) for what changed.
+Version 2.0.1_ppfoong_mod8 See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 > Personal tool, not affiliated with or endorsed by TNB. It uses your own myTNB login and reads
 > the same data you see on the myTNB website.

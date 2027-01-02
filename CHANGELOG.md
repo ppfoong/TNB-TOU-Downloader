@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.0.1_ppfoong_mod8 — 2 Jan 2027
+### New
+- **Added Sync All button** Sync All will sync all TNB accounts under the same login with a single click. This button appears when your login
+has more than one accounts.
+
 ## v2.0.1_ppfoong_mod7 — 2 Jan 2027
 ### Fixed
 - **Handling of broken Internet connection and account sync issue** Bug fixes related to sync issue.
